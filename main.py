@@ -29,7 +29,7 @@ from .decision_bridge.provider import (
 if HAS_NATIVE_DECISION_API:
     from .decision_bridge.provider import GeminiNativeDecisionProvider
 
-from .decision_bridge.runtime import set_runtime_client
+from .decision_bridge.runtime import clear_runtime_client, set_runtime_client
 from .decision_bridge.server import SystemOneBridgeServer
 
 
@@ -181,7 +181,10 @@ class GeminiDecisionBridgePlugin(Star):
                         pm_entry.update(entry)
 
                 existing = getattr(pm, "inst_map", {}).get(NATIVE_DECISION_PROVIDER_TYPE)
-                if existing is not None and getattr(existing, "model_name", None) != desired_model:
+                if existing is not None and (
+                    not isinstance(existing, GeminiNativeDecisionProvider)
+                    or getattr(existing, "model_name", None) != desired_model
+                ):
                     await pm.terminate_provider(NATIVE_DECISION_PROVIDER_TYPE)
                     existing = None
                 if existing is None:
@@ -201,6 +204,56 @@ class GeminiDecisionBridgePlugin(Star):
             if changed and cfg is not None and hasattr(cfg, "save_config"):
                 cfg.save_config()
 
+    async def _refresh_stale_bridge_providers(self) -> None:
+        """Reload stale or unloaded gemini_decision_bridge chat provider instances after hot reload."""
+        pm = getattr(self.context, "provider_manager", None)
+        inst_map = getattr(pm, "inst_map", None) if pm is not None else None
+        if pm is None or not isinstance(inst_map, dict):
+            return
+
+        cfg_sources: list[Any] = []
+        pm_providers = getattr(pm, "providers_config", None)
+        if isinstance(pm_providers, list):
+            cfg_sources.append(pm_providers)
+        if hasattr(self.context, "get_config"):
+            cfg = self.context.get_config()
+            if cfg is not None and isinstance(cfg.get("provider"), list):
+                cfg_sources.append(cfg.get("provider"))
+
+        cfg_by_id: dict[str, dict[str, Any]] = {}
+        for source in cfg_sources:
+            for item in source:
+                if not isinstance(item, dict):
+                    continue
+                pid = str(item.get("id") or "").strip()
+                ptype = str(item.get("type") or item.get("provider") or "").strip()
+                if pid and ptype == PROVIDER_TYPE and pid not in cfg_by_id:
+                    cfg_by_id[pid] = item
+
+        for pid, inst in list(inst_map.items()):
+            inst_cls = type(inst)
+            is_bridge_inst = pid in cfg_by_id or (
+                getattr(inst_cls, "_OWNED_BY", None) == PLUGIN_OWNER_TAG
+                and inst_cls.__name__ == "GeminiDecisionBridgeProvider"
+            )
+            if not is_bridge_inst or isinstance(inst, GeminiDecisionBridgeProvider):
+                continue
+
+            entry = cfg_by_id.get(pid) or getattr(inst, "provider_config", None)
+            if isinstance(entry, dict) and entry.get("enable", True):
+                await pm.terminate_provider(pid)
+                await pm.load_provider(deepcopy(entry))
+                logger.info(
+                    f"[DecisionBridge] Refreshed stale chat bridge provider '{pid}' after plugin reload."
+                )
+
+        for pid, entry in cfg_by_id.items():
+            if entry.get("enable") and pid not in inst_map:
+                await pm.load_provider(deepcopy(entry))
+                logger.info(
+                    f"[DecisionBridge] Loaded enabled chat bridge provider '{pid}' after plugin reload."
+                )
+
     async def initialize(self) -> None:
         self.settings = BridgeSettings.from_dict(dict(self.config))
         self.client.update_settings(self.settings)
@@ -218,6 +271,11 @@ class GeminiDecisionBridgePlugin(Star):
                 )
         except Exception as exc:
             logger.error(f"[DecisionBridge] Failed to start System One HTTP bridge: {exc}")
+
+        try:
+            await self._refresh_stale_bridge_providers()
+        except Exception as exc:
+            logger.error(f"[DecisionBridge] Failed to refresh stale chat bridge providers: {exc}")
 
         try:
             await self._sync_native_decision_provider(self.settings.enable_native_decision_provider)
@@ -310,6 +368,6 @@ class GeminiDecisionBridgePlugin(Star):
             except Exception as exc:
                 logger.warning(f"[DecisionBridge] Failed to unload native 判断 provider on terminate: {exc}")
         _unregister_owned_adapters()
-        set_runtime_client(None)
+        clear_runtime_client(self.client)
         await self.server.stop()
         await self.client.close()

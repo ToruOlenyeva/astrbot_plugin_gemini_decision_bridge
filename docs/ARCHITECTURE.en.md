@@ -20,6 +20,7 @@ flowchart TD
 - <b>Bridge A (`decision_bridge/server.py`)</b>: A lightweight loopback-only `aiohttp` HTTP server (default `127.0.0.1:6209`) exposing `/v1/models` and `/v1/systemone`.
 - <b>Bridge B (`decision_bridge/provider.py`)</b>: Registers the `gemini_decision_bridge` adapter via `@register_provider_adapter("gemini_decision_bridge", ...)` so plugins calling standard chat completions are routed to `Decisions API`, forwarding configured card `model` and optional per-card keys cleanly through `get_models()` and `test()`.
 - <b>Bridge C (`decision_bridge/provider.py` + `main.py`)</b>: Managed by `enable_native_decision_provider`, registering and hot-loading `gemini_decision_native` under AstrBot's native `DecisionProvider` category with `get_models()` and `test()`; on terminate, unregisters only adapters carrying `_OWNED_BY = "astrbot_plugin_gemini_decision_bridge"`.
+- <b>Hot-Reload Resilience (`decision_bridge/runtime.py` + `main.py`)</b>: The active runtime client is anchored in a process-level `sys` slot, and `terminate()` only clears its own reference via `clear_runtime_client`, preventing old instances from wiping newer ones. On `initialize()`, stale or unloaded `gemini_decision_bridge` and `gemini_decision_native` instances are automatically refreshed in place so hot updates take effect without restarting AstrBot.
 
 ---
 

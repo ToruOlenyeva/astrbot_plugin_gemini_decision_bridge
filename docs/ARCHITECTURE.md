@@ -20,6 +20,7 @@ flowchart TD
 - <b>Bridge A（`decision_bridge/server.py`）</b>：仅监听回环地址（默认 `127.0.0.1:6209`）的轻量 `aiohttp` HTTP 服务，实现 `/v1/models` 与 `/v1/systemone` 端点。
 - <b>Bridge B（`decision_bridge/provider.py`）</b>：通过 `@register_provider_adapter("gemini_decision_bridge", ...)` 向 AstrBot 注册兼容对话接口的决策提供商，将纯文本提示词自动转译为结构化 `Decisions API` 请求；支持透传卡片填写的 `model` 与可选卡片级密钥覆盖，并在 WebUI「测试可用」/ `get_models()` 链路中完整生效。
 - <b>Bridge C（`decision_bridge/provider.py` + `main.py`）</b>：由 `enable_native_decision_provider` 开关控制，启动时通过 AstrBot `provider_manager` 自动注册并热加载 `gemini_decision_native`（原生 `DecisionProvider` 分类），补全 `get_models()` 与 `test()`；插件卸载时依据 `_OWNED_BY` 归属标记干净注销己方适配器，不误伤外部适配器。
+- <b>热重载弹性（`decision_bridge/runtime.py` + `main.py`）</b>：运行态客户端同步锚定到进程级槽位（`sys`），旧实例 `terminate()` 仅清理自身引用（`clear_runtime_client`），避免覆盖新实例；`initialize()` 启动时自动扫描并原地重建类对象过时或未加载的 `gemini_decision_bridge` 与 `gemini_decision_native` 实例，确保插件免重启热更新即时恢复。
 
 ---
 

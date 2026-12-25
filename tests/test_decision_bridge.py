@@ -729,6 +729,74 @@ class GeminiDecisionBridgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(s_sk_official.calls[-1]["headers"].get("Authorization"), "Bearer sk-OnOfficialHost9999")
         self.assertNotIn("x-goog-api-key", s_sk_official.calls[-1]["headers"])
 
+    async def test_hot_reload_process_anchor_and_stale_provider_refresh(self) -> None:
+        old_client = client_mod.GeminiDecisionClient(
+            client_mod.BridgeSettings.from_dict({"api_keys": ["AIzaSyOldReloadKey11"]})
+        )
+        new_client = client_mod.GeminiDecisionClient(
+            client_mod.BridgeSettings.from_dict({"api_keys": ["AIzaSyNewReloadKey22"]})
+        )
+        runtime_mod.set_runtime_client(old_client)
+        reloaded_runtime = importlib.reload(runtime_mod)
+        self.assertIs(reloaded_runtime.get_runtime_client(), old_client)
+
+        reloaded_runtime.set_runtime_client(new_client)
+        reloaded_runtime.clear_runtime_client(old_client)
+        self.assertIs(reloaded_runtime.get_runtime_client(), new_client)
+
+        StaleBridgeCls = type(
+            "GeminiDecisionBridgeProvider",
+            (),
+            {"_OWNED_BY": provider_mod.PLUGIN_OWNER_TAG},
+        )
+        stale_inst = StaleBridgeCls()
+        stale_inst.provider_config = {
+            "id": provider_mod.PROVIDER_TYPE,
+            "type": provider_mod.PROVIDER_TYPE,
+            "provider": provider_mod.PROVIDER_TYPE,
+            "enable": True,
+            "model": "gemini-decision-2",
+            "key": [""],
+        }
+        bridge_entry = dict(stale_inst.provider_config)
+        terminated: list[str] = []
+        loaded: list[dict] = []
+
+        class _FakeProviderManager:
+            def __init__(self):
+                self.providers_config = [dict(bridge_entry)]
+                self.inst_map = {provider_mod.PROVIDER_TYPE: stale_inst}
+
+            async def terminate_provider(self, pid: str) -> None:
+                terminated.append(pid)
+                self.inst_map.pop(pid, None)
+
+            async def load_provider(self, entry: dict) -> None:
+                loaded.append(dict(entry))
+                self.inst_map[entry["id"]] = provider_mod.GeminiDecisionBridgeProvider(entry, {})
+
+        pm = _FakeProviderManager()
+        ctx = SimpleNamespace(provider_manager=pm, get_config=lambda: {"provider": pm.providers_config})
+        plugin = main_mod.GeminiDecisionBridgePlugin(
+            ctx,
+            {
+                "api_keys": ["AIzaSyReloadBridgeKey33"],
+                "enable_systemone_bridge": False,
+                "enable_native_decision_provider": False,
+            },
+        )
+        await plugin.initialize()
+        self.assertEqual(terminated, [provider_mod.PROVIDER_TYPE])
+        self.assertEqual(len(loaded), 1)
+        self.assertIsInstance(
+            pm.inst_map[provider_mod.PROVIDER_TYPE],
+            provider_mod.GeminiDecisionBridgeProvider,
+        )
+        self.assertIs(reloaded_runtime.get_runtime_client(), plugin.client)
+
+        await plugin.terminate()
+        self.assertIsNone(reloaded_runtime.get_runtime_client())
+
 
 if __name__ == "__main__":
     unittest.main()
