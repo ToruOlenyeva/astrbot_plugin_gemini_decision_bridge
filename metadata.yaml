@@ -2,7 +2,7 @@ name: astrbot_plugin_gemini_decision_bridge
 display_name: Gemini Decision Bridge
 short_desc: 将 Google Gemini Decisions API (gemini-decision-1/2) 三栖桥接至表情包、读空气与原生判断提供商（支持 New API）
 desc: 零额外依赖三栖决策桥接插件：提供兼容 /v1/systemone 的本地回环服务（供 meme_manager 等插件使用），注册对话型决策适配器 gemini_decision_bridge（供 Group Chat Plus 等读空气插件使用），并可自动注册 AstrBot 原生「判断」分类提供商 gemini_decision_native，内置多密钥轮询与 429 自动容灾。
-version: 0.2.1
+version: 0.2.2
 author: ToruOlenyeva
 repo: https://github.com/ToruOlenyeva/astrbot_plugin_gemini_decision_bridge
 astrbot_version: ">=4.11.0"
