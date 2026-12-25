@@ -1,22 +1,28 @@
 {
   "api_keys": {
-    "description": "Google AI Studio API 密钥列表",
+    "description": "API 密钥列表（Google AI Studio Key 或 New API sk- 令牌）",
     "type": "list",
     "default": [],
     "obvious_hint": true,
-    "hint": "支持填入 1 个或多个 Google AI Studio API Key（每个免费账号对 gemini-decision-1 独立拥有约 200 RPM / 10K RPD 额度）。遇限流 429 或异常时自动切换下一把密钥。"
+    "hint": "支持填入 1 个或多个 Google AI Studio API Key，或填入 New API（byaiden_gemini 插件）的 sk- 令牌。遇限流 429 或异常时自动切换下一把密钥。"
   },
   "api_base_url": {
-    "description": "Google Gemini API 基地址",
+    "description": "Decisions API 基地址",
     "type": "string",
     "default": "https://generativelanguage.googleapis.com",
-    "hint": "默认官方地址 https://generativelanguage.googleapis.com（插件自动拼接 /v1beta/decisions）；如有自定义兼容反代可填写其基地址。"
+    "hint": "默认官方地址 https://generativelanguage.googleapis.com（使用 x-goog-api-key）；指向 New API 等自定义网关或使用 sk- 令牌时自动切换为 Authorization: Bearer，并自动拼接 /v1beta/decisions。"
+  },
+  "proxy": {
+    "description": "可选 HTTP/HTTPS 代理地址",
+    "type": "string",
+    "default": "",
+    "hint": "当宿主机无法直连 Google API 时可填写 HTTP/HTTPS 代理（例如 http://127.0.0.1:7890）；留空则沿用系统环境变量或直连。"
   },
   "default_model": {
     "description": "默认决策模型 ID",
     "type": "string",
     "default": "gemini-decision-1",
-    "hint": "Google Decisions API 模型标识，默认为 gemini-decision-1。"
+    "hint": "Google Decisions API 模型标识，支持 gemini-decision-1 或 gemini-decision-2（默认 gemini-decision-1）。"
   },
   "enable_systemone_bridge": {
     "description": "启用本地 System One 兼容桥（给表情包管理器等插件使用）",

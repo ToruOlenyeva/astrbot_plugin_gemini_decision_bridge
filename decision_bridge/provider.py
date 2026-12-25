@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import os
 from collections.abc import AsyncIterator, Mapping
 from typing import Any
 
@@ -35,6 +37,7 @@ from .runtime import get_runtime_client
 
 PROVIDER_TYPE = "gemini_decision_bridge"
 NATIVE_DECISION_PROVIDER_TYPE = "gemini_decision_native"
+PLUGIN_OWNER_TAG = "astrbot_plugin_gemini_decision_bridge"
 DEFAULT_CONFIG = {
     "id": PROVIDER_TYPE,
     "type": PROVIDER_TYPE,
@@ -118,38 +121,77 @@ def _is_frequency_task(text: str) -> bool:
     return "过于频繁" in text and "过少" in text and "正常" in text
 
 
+def _extract_card_keys(provider_config: Mapping[str, Any]) -> list[str]:
+    """Extract non-empty API keys from provider card config (resolving $ENV references)."""
+    raw = provider_config.get("key")
+    candidates: list[str] = []
+    if isinstance(raw, str):
+        if raw.strip():
+            candidates.append(raw.strip())
+    elif isinstance(raw, list):
+        for item in raw:
+            s = str(item or "").strip()
+            if s:
+                candidates.append(s)
+
+    resolved: list[str] = []
+    for key in candidates:
+        actual = key
+        if key.startswith("$"):
+            env_name = key[1:]
+            if env_name.startswith("{") and env_name.endswith("}"):
+                env_name = env_name[1:-1]
+            actual = os.getenv(env_name, "").strip() if env_name else ""
+        if actual and actual not in resolved:
+            resolved.append(actual)
+    return resolved
+
+
 class GeminiDecisionBridgeProvider(Provider):
     """Lightweight Provider forwarding decision/judgment prompts to gemini-decision-1."""
+
+    _OWNED_BY = PLUGIN_OWNER_TAG
 
     def __init__(self, provider_config: dict, provider_settings: dict):
         super().__init__(provider_config, provider_settings)
         self.provider_id = str(provider_config.get("id") or PROVIDER_TYPE)
+        self._card_keys = _extract_card_keys(provider_config)
         model = str(
             provider_config.get("model")
             or (provider_config.get("model_config") or {}).get("model")
             or DEFAULT_MODEL
-        )
+        ).strip()
         self.set_model(model or DEFAULT_MODEL)
 
     def get_current_key(self) -> str:
-        return ""
+        return self._card_keys[0] if self._card_keys else ""
 
     def get_keys(self) -> list[str]:
-        return [""]
+        return list(self._card_keys) if self._card_keys else [""]
 
     def set_key(self, key: str) -> None:
-        pass
+        cleaned = str(key or "").strip()
+        self._card_keys = [cleaned] if cleaned else []
 
     async def initialize(self) -> None:
         pass
 
     async def get_models(self) -> list[str]:
         client = get_runtime_client()
-        model = client.settings.default_model if client else DEFAULT_MODEL
+        model = (
+            str(getattr(self, "model_name", "") or "").strip()
+            or (client.settings.default_model if client else DEFAULT_MODEL)
+        )
         return [model]
 
-    async def test(self) -> None:
-        await self.text_chat(prompt="用户正在直接询问机器人：你好肥鱼，能帮我个忙吗？")
+    async def test(self, timeout: float = 45.0) -> None:
+        await asyncio.wait_for(
+            self.text_chat(
+                prompt="用户正在直接询问机器人：你好，能帮我查一下今天的天气吗？",
+                model=getattr(self, "model_name", None),
+            ),
+            timeout=timeout,
+        )
 
     async def text_chat(
         self,
@@ -175,9 +217,19 @@ class GeminiDecisionBridgeProvider(Provider):
         if not packed:
             return LLMResponse(role="assistant", completion_text="no")
 
+        chosen_model = (
+            str(model or "").strip()
+            or str(getattr(self, "model_name", "") or "").strip()
+        )
+        override_keys = self._card_keys or None
+
         if _is_frequency_task(packed):
             choice, confidence = await client.decide_choice(
-                packed, _FREQUENCY_INSTRUCTIONS, _FREQ_CRITERIA
+                packed,
+                _FREQUENCY_INSTRUCTIONS,
+                _FREQ_CRITERIA,
+                model=chosen_model,
+                override_keys=override_keys,
             )
             if client.settings.debug_mode:
                 logger.info(
@@ -186,7 +238,10 @@ class GeminiDecisionBridgeProvider(Provider):
             return LLMResponse(role="assistant", completion_text=choice)
 
         noul_prob, confidence = await client.decide_noul(
-            packed, _DECISION_YES_NO_INSTRUCTIONS
+            packed,
+            _DECISION_YES_NO_INSTRUCTIONS,
+            model=chosen_model,
+            override_keys=override_keys,
         )
         threshold = client.settings.yes_threshold
         verdict = "yes" if noul_prob >= threshold else "no"
@@ -237,9 +292,12 @@ if HAS_NATIVE_DECISION_API:
     class GeminiNativeDecisionProvider(DecisionProvider):
         """Native AstrBot DecisionProvider routing ask() directly to GeminiDecisionClient."""
 
+        _OWNED_BY = PLUGIN_OWNER_TAG
+
         def __init__(self, provider_config: dict, provider_settings: dict) -> None:
             super().__init__(provider_config, provider_settings)
             self.provider_id = str(provider_config.get("id") or NATIVE_DECISION_PROVIDER_TYPE)
+            self._card_keys = _extract_card_keys(provider_config)
             model = str(provider_config.get("model") or DEFAULT_MODEL).strip() or DEFAULT_MODEL
             self.set_model(model)
 
@@ -248,6 +306,22 @@ if HAS_NATIVE_DECISION_API:
 
         async def terminate(self) -> None:
             pass
+
+        async def get_models(self) -> list[str]:
+            model = str(getattr(self, "model_name", "") or "").strip() or DEFAULT_MODEL
+            return [model]
+
+        async def test(self) -> None:
+            await self.ask(
+                {
+                    "test": DecisionBooleanQuestion(
+                        "Is this provider available?",
+                        criteria={"true": "", "false": ""},
+                    )
+                },
+                {},
+                request_max_retries=0,
+            )
 
         async def ask(
             self,
@@ -280,10 +354,10 @@ if HAS_NATIVE_DECISION_API:
                 elif isinstance(question, DecisionScoreQuestion):
                     if (
                         not isinstance(question.criteria, list)
-                        or not 2 <= len(question.criteria) <= 10
+                        or not 2 <= len(question.criteria) <= 255
                         or not all(isinstance(lv, str) and lv.strip() for lv in question.criteria)
                     ):
-                        raise ValueError(f"question {head} requires 2 to 10 non-empty criteria entries")
+                        raise ValueError(f"question {head} requires 2 to 255 non-empty criteria entries")
                     payload_questions[head] = {
                         "type": "score",
                         "instructions": instructions,
@@ -296,11 +370,15 @@ if HAS_NATIVE_DECISION_API:
                     }
                     criteria = getattr(question, "criteria", None)
                     if criteria is not None:
+                        allowed_noul_keys = {"true", "false", "true_description", "false_description"}
                         if not isinstance(criteria, Mapping) or any(
-                            k not in {"true", "false"} or not isinstance(v, str)
+                            k not in allowed_noul_keys or not isinstance(v, str)
                             for k, v in criteria.items()
                         ):
-                            raise ValueError(f"question {head} criteria must map true or false to strings")
+                            raise ValueError(
+                                f"question {head} criteria must map true/false "
+                                "(or true_description/false_description) to strings"
+                            )
                         q_payload["criteria"] = dict(criteria)
                     payload_questions[head] = q_payload
 
@@ -311,6 +389,7 @@ if HAS_NATIVE_DECISION_API:
                     state=effective_state,
                     questions=payload_questions,
                     model=chosen_model,
+                    override_keys=self._card_keys or None,
                 )
             except BridgeUpstreamError as exc:
                 raise DecisionError(str(exc)) from exc

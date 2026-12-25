@@ -3,7 +3,7 @@
 <div align="center">
   <img src="assets/logo.svg" width="72" height="72" alt="Gemini Decision Bridge Logo" />
   <h1>AstrBot Gemini Decision Bridge</h1>
-  <p><b>Zero-Dependency Three-Way Bridge for AstrBot</b><br>Connect Google Gemini Decisions API (<code>gemini-decision-1</code>) to System One, chat-based room-reading plugins, and native Decision Providers simultaneously</p>
+  <p><b>Zero-Dependency Three-Way Bridge for AstrBot</b><br>Connect Google Gemini Decisions API (<code>gemini-decision-1</code> / <code>gemini-decision-2</code>) to System One, chat-based room-reading plugins, and native Decision Providers simultaneously (New API Bearer auth supported)</p>
 
   <a href="https://astrbot.app/"><img src="https://img.shields.io/badge/AstrBot-%3E%3D4.11.0-1D4ED8?style=flat-square&logo=dependabot&logoColor=white" alt="AstrBot >=4.11.0" /></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+" /></a>
@@ -14,18 +14,18 @@
 
 ---
 
-> Built for <b>AstrBot (`>=4.11.0`)</b>: expose Google's zero-output-token, calibrated-probability `gemini-decision-1` endpoint across all three AstrBot decision pathways without patching any third-party plugin code.
+> Built for <b>AstrBot (`>=4.11.0`)</b>: expose Google's zero-output-token, calibrated-probability `gemini-decision-1` / `gemini-decision-2` endpoint across all three AstrBot decision pathways without patching any third-party plugin code, with automatic auth switching for both direct Google AI Studio and New API (`byaiden_gemini`).
 
 ## ✨ Key Features
 
 - <b>Three-Way Architecture Without Modifying Third-Party Plugins</b>:
   - <b>Bridge A (Local System One Server)</b>: Serves `/v1/models` and `/v1/systemone` on `http://127.0.0.1:6209/v1` for System One clients such as `meme_manager`.
-  - <b>Bridge B (Chat Decision Provider)</b>: Registers `gemini_decision_bridge` to transparently translate binary room-reading (`yes`/`no`) and frequency-selection prompts into structured `Decisions API` calls for `Group Chat Plus`.
-  - <b>Bridge C (Native `DecisionProvider`)</b>: Controlled by `enable_native_decision_provider` (enabled by default), automatically registers and hot-loads `gemini_decision_native` under AstrBot's native Decision provider category (`yes_no` / `choose` / `score`).
-- <b>Multi-Key Round-Robin & Automatic Failover</b>: Accepts one or more Google AI Studio API keys, balances requests across keys, and puts keys returning `HTTP 429`, `5xx`, or timeouts into automatic cooldown while retrying with the next healthy key.
-- <b>Zero Output Tokens & Deterministic Speed</b>: Calls `POST /v1beta/decisions` (`total_output_tokens = 0`), eliminating chatty responses, truncated reasoning, or JSON parsing errors.
-- <b>Single-Option Short-Circuit & Prompt Folding</b>: Folds System One `noul` `criteria` fields into `instructions` automatically and resolves 1-option `choice` requests locally to bypass upstream 2-option minimums.
-- <b>Zero Extra Dependencies & Secure Defaults</b>: Uses only AstrBot's bundled `aiohttp`; binds `127.0.0.1` by default with optional Bearer token verification and full key redaction in logs.
+  - <b>Bridge B (Chat Decision Provider)</b>: Registers `gemini_decision_bridge` to transparently translate binary room-reading (`yes`/`no`) and frequency-selection prompts into structured `Decisions API` calls for `Group Chat Plus`, supporting WebUI model listing (`get_models`) and "Test Connection" with the exact configured model.
+  - <b>Bridge C (Native `DecisionProvider`)</b>: Controlled by `enable_native_decision_provider` (enabled by default), automatically registers and hot-loads `gemini_decision_native` under AstrBot's native Decision provider category (`yes_no` / `choose` / `score`) with built-in model listing and `test()`.
+- <b>Multi-Key Round-Robin & Automatic Failover</b>: Accepts one or more Google AI Studio API keys or New API (`byaiden_gemini`) `sk-` tokens (per-card keys override when specified, otherwise falling back to the global pool); parses `Retry-After` / `retryDelay` on `HTTP 429` for dynamic cooldown and fails over cleanly on `5xx` or timeouts.
+- <b>Zero Output Tokens & Hardened Protocol Mapping</b>: Calls `POST /v1beta/decisions` (`total_output_tokens = 0`), maps Chinese/non-ASCII question keys to `q0, q1...` and restores original keys on return, guards empty `state` with `"{}"`, and detects both HTTP 400 and HTTP 200 `prompt_feedback` safety blocks with key redaction.
+- <b>Single-Option Short-Circuit & Prompt Folding</b>: Folds non-empty System One `noul` `criteria` fields into `instructions` automatically and resolves 1-option `choice` requests locally to bypass upstream 2-option minimums.
+- <b>Zero Extra Dependencies & Proxy Isolation</b>: Uses only AstrBot's bundled `aiohttp`; supports optional HTTP/HTTPS `proxy` routing and smart URL normalization; binds `127.0.0.1` by default with optional Bearer token verification and full credential redaction in logs.
 
 ---
 
@@ -39,7 +39,7 @@ flowchart TD
     S --> K["GeminiDecisionClient (Round-Robin + Cooldown)"]
     P --> K
     D --> K
-    K -->|"Rotating x-goog-api-key"| G["Google POST /v1beta/decisions (gemini-decision-1)"]
+    K -->|"x-goog-api-key / Bearer"| G["Google or New API POST /v1beta/decisions (gemini-decision-1/2)"]
 ```
 
 ---
@@ -80,8 +80,10 @@ git clone https://github.com/ToruOlenyeva/astrbot_plugin_gemini_decision_bridge.
 
 Open the <b>Gemini Decision Bridge</b> plugin settings in AstrBot WebUI:
 
-- `api_keys`: Add one or more Google AI Studio API keys (each free account maintains its own independent quota pool).
-- `default_model`: Keep `gemini-decision-1`.
+- `api_keys`: Add one or more Google AI Studio API keys or New API (`byaiden_gemini`) `sk-` tokens.
+- `api_base_url`: Defaults to `https://generativelanguage.googleapis.com` (`x-goog-api-key`); automatically switches to `Authorization: Bearer` for New API / custom gateways or `sk-` tokens, normalizing `/v1beta` and `/v1beta/decisions` suffixes without duplication.
+- `proxy`: Optional HTTP/HTTPS proxy URL (for example `http://127.0.0.1:7890`); leave empty to follow system environment settings.
+- `default_model`: Supports `gemini-decision-1` (default) or `gemini-decision-2`.
 - `enable_systemone_bridge`: Keep enabled for local System One clients like `meme_manager`.
 - `enable_native_decision_provider`: Automatically registers and hot-loads `gemini_decision_native` under AstrBot's native Decision providers.
 - `bridge_token`: Optional random Bearer token for local `/v1/systemone` calls.
@@ -96,11 +98,11 @@ Configure its decision service section as follows:
 - <b>API Token</b>: Matches `bridge_token` (or any non-empty placeholder if `bridge_token` is empty)
 - <b>Model ID</b>: `gemini-decision-1`
 
-### 3. Connecting `Group Chat Plus`
+### 3. Connecting `Group Chat Plus` & Self-Test Commands
 
-1. In AstrBot <b>Providers -> Chat</b>, add or enable a provider of type `gemini_decision_bridge` with model `gemini-decision-1` (do <b>not</b> set it as your default chat model).
+1. In AstrBot <b>Providers -> Chat</b>, add or enable a provider of type `gemini_decision_bridge` with model `gemini-decision-1` (do <b>not</b> set it as your default chat model), and click "Test" directly after entering the model ID; leave card `key` empty to share the global pool or enter card-specific keys to override.
 2. Point `decision_ai_provider_id` in `Group Chat Plus` to that provider instance.
-3. Run the admin command `/decision_bridge_status` in chat to inspect key pool health, cooldowns, and request counters.
+3. Run `/decision_bridge_status` in chat to inspect key pool and proxy status, or `/decision_bridge_test [model]` to run a single 3-question batch test (`noul` / `choice` / `score`) with latency feedback.
 
 ### 4. Connecting Native `DecisionProvider` Plugins
 
