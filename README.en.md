@@ -96,11 +96,11 @@ Configure its decision service section as follows:
 - <b>Provider</b>: `System One`
 - <b>Base URL</b>: `http://127.0.0.1:6209/v1`
 - <b>API Token</b>: Matches `bridge_token` (or any non-empty placeholder if `bridge_token` is empty)
-- <b>Model ID</b>: `gemini-decision-1`
+- <b>Model ID</b>: `gemini-decision-2` (recommended) or `gemini-decision-1`
 
 ### 3. Connecting `Group Chat Plus` & Self-Test Commands
 
-1. In AstrBot <b>Providers -> Chat</b>, add or enable a provider of type `gemini_decision_bridge` with model `gemini-decision-1` (do <b>not</b> set it as your default chat model), and click "Test" directly after entering the model ID; leave card `key` empty to share the global pool or enter card-specific keys to override.
+1. In AstrBot <b>Providers -> Chat</b>, add or enable a provider of type `gemini_decision_bridge` with model `gemini-decision-2` (recommended) or `gemini-decision-1` (do <b>not</b> set it as your default chat model), and click "Test" directly after entering the model ID; leave card `key` empty to share the global pool or enter card-specific keys to override.
 2. Point `decision_ai_provider_id` in `Group Chat Plus` to that provider instance.
 3. Run `/decision_bridge_status` in chat to inspect key pool and proxy status, or `/decision_bridge_test [model]` to run a single 3-question batch test (`noul` / `choice` / `score`) with latency feedback.
 

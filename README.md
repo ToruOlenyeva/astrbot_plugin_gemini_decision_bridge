@@ -96,11 +96,11 @@ git clone https://github.com/ToruOlenyeva/astrbot_plugin_gemini_decision_bridge.
 - <b>服务提供方</b>：`System One 决策服务`
 - <b>决策服务基础地址</b>：`http://127.0.0.1:6209/v1`
 - <b>决策服务密钥</b>：与本插件 `bridge_token` 一致（留空时可填任意占位字符串）
-- <b>决策模型 ID</b>：`gemini-decision-1`（点击「获取列表」与「测试连接」验证通过即可）
+- <b>决策模型 ID</b>：`gemini-decision-2`（推荐）或 `gemini-decision-1`（点击「获取列表」与「测试连接」验证通过即可）
 
 ### 3. 对接 `Group Chat Plus`（群聊读空气）与自检指令
 
-1. 在 AstrBot「模型提供商 -> 对话」中新增或启用类型为 `gemini_decision_bridge`、模型为 `gemini-decision-1` 的实例（<b>切勿设为默认对话主模型</b>），填入模型后可直接点击「测试可用」验证该模型连通性；卡片 `key` 留空时自动复用全局密钥池，单独填写时优先使用卡片密钥。
+1. 在 AstrBot「模型提供商 -> 对话」中新增或启用类型为 `gemini_decision_bridge`、模型为 `gemini-decision-2`（推荐）或 `gemini-decision-1` 的实例（<b>切勿设为默认对话主模型</b>），填入模型后可直接点击「测试可用」验证该模型连通性；卡片 `key` 留空时自动复用全局密钥池，单独填写时优先使用卡片密钥。
 2. 在 `Group Chat Plus` 设置中将「读空气 AI 提供商（`decision_ai_provider_id`）」指向该实例。
 3. 在群聊或私聊发送管理员指令 `/decision_bridge_status` 查看密钥池与代理状态，或发送 `/decision_bridge_test [model]` 一键联测 `noul` / `choice` / `score` 三题型并返回延迟（ms）。
 

@@ -92,7 +92,7 @@ class GeminiDecisionBridgePlugin(Star):
         template["model"] = self.settings.default_model
         _register_adapter_idempotent(
             PROVIDER_TYPE,
-            "Google Gemini Decisions API (gemini-decision-1) 对话桥接提供商，适用于读空气插件",
+            "Google Gemini Decisions API (gemini-decision-1/2) 对话桥接提供商，适用于读空气插件",
             GeminiDecisionBridgeProvider,
             default_config_tmpl=template,
             provider_display_name="Gemini Decision Bridge",
@@ -103,7 +103,7 @@ class GeminiDecisionBridgePlugin(Star):
             native_tmpl["model"] = self.settings.default_model
             _register_adapter_idempotent(
                 NATIVE_DECISION_PROVIDER_TYPE,
-                "Google Gemini Decisions API (gemini-decision-1) 原生「判断」分类提供商",
+                "Google Gemini Decisions API (gemini-decision-1/2) 原生「判断」分类提供商",
                 GeminiNativeDecisionProvider,
                 provider_type=ProviderType.DECISION,
                 default_config_tmpl=native_tmpl,
